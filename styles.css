@@ -74,7 +74,7 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   user-select: none;
-  touch-action: none;
+  touch-action: manipulation;
   overscroll-behavior: none;
 }
 
@@ -85,7 +85,7 @@ html, body {
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
-  touch-action: none;
+  touch-action: manipulation;
 }
 
 /* ==================== 顶部导航与工具栏 ==================== */
@@ -1521,6 +1521,7 @@ html, body {
     gap: 6px;
     -webkit-overflow-scrolling: touch;
     touch-action: pan-x;
+    overscroll-behavior-x: contain;
     scrollbar-width: none;
   }
   .toolbox-list::-webkit-scrollbar { display: none; }

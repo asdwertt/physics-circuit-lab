@@ -526,72 +526,49 @@
     }
     dom.toolboxList.innerHTML = html;
 
-    // 绑定方向感知的 Pointer 拖放 + 轻点添加（手机端优先保证流畅滑动工具栏，绝不误触添加！）
+    // 跟踪工具栏滚动时间：滚动及惯性滑行刚停的 240ms 内彻底屏蔽点击，防止“滑着停住”误添器材！
+    let lastToolboxScrollTs = 0;
+    let suppressToolboxClickUntil = 0;
+    dom.toolboxList.addEventListener(
+      'scroll',
+      () => {
+        lastToolboxScrollTs = performance.now();
+      },
+      { passive: true }
+    );
+
+    // 绑定零误触器材栏交互：
+    // - 手机触屏：直接滑动 = 100% 原生顺畅滚动；轻点(原生 click) = 添加到画布中央；按住 220ms = 拖放到任意位置
+    // - 电脑鼠标：拖拽即放 + 单击添加
     dom.toolboxList.querySelectorAll('.tool-item').forEach((el) => {
+      const type = el.dataset.toolType;
+      const name = el.querySelector('.tool-item-name').textContent;
+
+      // 原生 click：手机端只要手指滑动过，浏览器会自动取消 click，几乎零误触！
+      el.addEventListener('click', () => {
+        const now = performance.now();
+        if (now < suppressToolboxClickUntil || now - lastToolboxScrollTs < 260) return;
+        const rect = dom.canvasWrapper.getBoundingClientRect();
+        const center = clientToWorld(
+          rect.left + rect.width / 2 + (Math.random() - 0.5) * 60,
+          rect.top + rect.height / 2 + (Math.random() - 0.5) * 50
+        );
+        addItemToCanvas(type, center.x, center.y);
+      });
+
+      // 电脑端鼠标：自由拖放到画布任意位置
       el.addEventListener('pointerdown', (e) => {
-        if (e.button !== 0) return;
-        const type = el.dataset.toolType;
-        const name = el.querySelector('.tool-item-name').textContent;
-        const isTouch = e.pointerType === 'touch';
-        const isHorizontalBar = getComputedStyle(dom.toolboxList).flexDirection === 'row';
+        if (e.pointerType !== 'mouse' || e.button !== 0) return;
         const startX = e.clientX;
         const startY = e.clientY;
-        const origScrollLeft = dom.toolboxList.scrollLeft;
-        const origScrollTop = dom.toolboxList.scrollTop;
         let dragging = false;
-        let scrolled = false;
-        let canceled = false;
-        let maxDist = 0;
-
-        const cleanup = () => {
-          window.removeEventListener('pointermove', onMove);
-          window.removeEventListener('pointerup', onUp);
-          window.removeEventListener('pointercancel', onCancel);
-          dom.dragGhost.classList.add('hidden');
-        };
-
-        const onCancel = () => {
-          // 浏览器原生滚动接管时会触发 pointercancel，立刻安静退出，绝不误添工具
-          canceled = true;
-          dragging = false;
-          cleanup();
-        };
 
         const onMove = (me) => {
-          if (me.pointerId !== e.pointerId || canceled) return;
-          const dx = me.clientX - startX;
-          const dy = me.clientY - startY;
-          const dist = Math.hypot(dx, dy);
-          if (dist > maxDist) maxDist = dist;
-
-          // 检测工具栏是否已经发生滚动
-          if (
-            Math.abs(dom.toolboxList.scrollLeft - origScrollLeft) > 3 ||
-            Math.abs(dom.toolboxList.scrollTop - origScrollTop) > 3
-          ) {
-            scrolled = true;
+          if (!dragging && Math.hypot(me.clientX - startX, me.clientY - startY) > 7) {
+            dragging = true;
+            dom.dragGhost.innerHTML = `${CL.getToolboxIcon(type)}<span>${name}</span>`;
+            dom.dragGhost.classList.remove('hidden');
           }
-
-          if (!dragging) {
-            if (scrolled) return;
-            if (isTouch) {
-              // 手机触屏：横排工具栏只有明确“向下拉向画布”才开始拖拽，左右滑全部留给滚动；
-              // 横屏竖排工具栏只有明确“向右拉向画布”才开始拖拽，上下滑全部留给滚动！
-              const pullOut = isHorizontalBar
-                ? dy > 16 && dy > Math.abs(dx) * 1.45
-                : dx > 16 && dx > Math.abs(dy) * 1.45;
-              if (pullOut) {
-                dragging = true;
-                dom.dragGhost.innerHTML = `${CL.getToolboxIcon(type)}<span>${name}</span>`;
-                dom.dragGhost.classList.remove('hidden');
-              }
-            } else if (dist > 7) {
-              dragging = true;
-              dom.dragGhost.innerHTML = `${CL.getToolboxIcon(type)}<span>${name}</span>`;
-              dom.dragGhost.classList.remove('hidden');
-            }
-          }
-
           if (dragging) {
             dom.dragGhost.style.left = `${me.clientX}px`;
             dom.dragGhost.style.top = `${me.clientY}px`;
@@ -599,39 +576,112 @@
         };
 
         const onUp = (ue) => {
-          if (ue.pointerId !== e.pointerId) return;
-          cleanup();
-          if (canceled) return;
-
-          const didScroll =
-            scrolled ||
-            Math.abs(dom.toolboxList.scrollLeft - origScrollLeft) > 3 ||
-            Math.abs(dom.toolboxList.scrollTop - origScrollTop) > 3;
-
-          const rect = dom.canvasWrapper.getBoundingClientRect();
-          const insideCanvas =
-            ue.clientX >= rect.left &&
-            ue.clientX <= rect.right &&
-            ue.clientY >= rect.top &&
-            ue.clientY <= rect.bottom;
-
-          if (dragging && insideCanvas) {
-            const pos = clientToWorld(ue.clientX, ue.clientY);
-            addItemToCanvas(type, pos.x, pos.y);
-          } else if (!dragging && !didScroll && maxDist < 9) {
-            // 明确原地轻点（没有滑动也没有滚动）才添加到画布中央
-            const center = clientToWorld(
-              rect.left + rect.width / 2 + (Math.random() - 0.5) * 60,
-              rect.top + rect.height / 2 + (Math.random() - 0.5) * 50
-            );
-            addItemToCanvas(type, center.x, center.y);
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          dom.dragGhost.classList.add('hidden');
+          if (dragging) {
+            suppressToolboxClickUntil = performance.now() + 300;
+            const rect = dom.canvasWrapper.getBoundingClientRect();
+            const insideCanvas =
+              ue.clientX >= rect.left &&
+              ue.clientX <= rect.right &&
+              ue.clientY >= rect.top &&
+              ue.clientY <= rect.bottom;
+            if (insideCanvas) {
+              const pos = clientToWorld(ue.clientX, ue.clientY);
+              addItemToCanvas(type, pos.x, pos.y);
+            }
           }
         };
 
         window.addEventListener('pointermove', onMove);
         window.addEventListener('pointerup', onUp);
-        window.addEventListener('pointercancel', onCancel);
       });
+
+      // 手机触屏：仅当“原地按住 220ms 不滑动”才进入拖放模式，其余所有滑动 100% 交给原生流畅滚动！
+      el.addEventListener(
+        'touchstart',
+        (e) => {
+          if (e.touches.length !== 1) return;
+          const t0 = e.touches[0];
+          const startX = t0.clientX;
+          const startY = t0.clientY;
+          const origSL = dom.toolboxList.scrollLeft;
+          const origST = dom.toolboxList.scrollTop;
+          let dragging = false;
+          let moved = false;
+
+          const holdTimer = setTimeout(() => {
+            if (moved) return;
+            if (
+              Math.abs(dom.toolboxList.scrollLeft - origSL) > 2 ||
+              Math.abs(dom.toolboxList.scrollTop - origST) > 2
+            ) {
+              return;
+            }
+            dragging = true;
+            dom.dragGhost.innerHTML = `${CL.getToolboxIcon(type)}<span>${name}</span>`;
+            dom.dragGhost.style.left = `${startX}px`;
+            dom.dragGhost.style.top = `${startY - 26}px`;
+            dom.dragGhost.classList.remove('hidden');
+            SoundFX.click(true);
+          }, 220);
+
+          const onTouchMove = (me) => {
+            const t = me.touches[0];
+            if (!t) return;
+            if (!dragging) {
+              if (Math.hypot(t.clientX - startX, t.clientY - startY) > 7) {
+                moved = true;
+                suppressToolboxClickUntil = performance.now() + 300;
+                clearTimeout(holdTimer);
+              }
+              return;
+            }
+            me.preventDefault();
+            dom.dragGhost.style.left = `${t.clientX}px`;
+            dom.dragGhost.style.top = `${t.clientY - 26}px`;
+          };
+
+          const cleanup = () => {
+            clearTimeout(holdTimer);
+            window.removeEventListener('touchmove', onTouchMove, { passive: false });
+            window.removeEventListener('touchend', onTouchEnd);
+            window.removeEventListener('touchcancel', onTouchCancel);
+            dom.dragGhost.classList.add('hidden');
+          };
+
+          const onTouchEnd = (ue) => {
+            const wasDragging = dragging;
+            cleanup();
+            if (wasDragging) {
+              suppressToolboxClickUntil = performance.now() + 350;
+              const t = ue.changedTouches[0];
+              if (t) {
+                const rect = dom.canvasWrapper.getBoundingClientRect();
+                if (
+                  t.clientX >= rect.left &&
+                  t.clientX <= rect.right &&
+                  t.clientY >= rect.top &&
+                  t.clientY <= rect.bottom
+                ) {
+                  const pos = clientToWorld(t.clientX, t.clientY);
+                  addItemToCanvas(type, pos.x, pos.y);
+                }
+              }
+            }
+          };
+
+          const onTouchCancel = () => {
+            cleanup();
+          };
+
+          window.addEventListener('touchmove', onTouchMove, { passive: false });
+          window.addEventListener('touchend', onTouchEnd, { passive: true });
+          window.addEventListener('touchcancel', onTouchCancel, { passive: true });
+        },
+        { passive: true }
+      );
     });
   }
 
