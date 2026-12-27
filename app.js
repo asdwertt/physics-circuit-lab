@@ -86,6 +86,7 @@
 
     selectedCompId: null,
     selectedWireId: null,
+    inspectorExpanded: false, // 手机端默认收起完整参数页，防止挡住画布拖拽；点“参数”才展开
     wiringStart: null, // { compId, portId }
     hoveredPort: null, // { compId, portId }
     tempWireEnd: null, // { x, y }
@@ -134,6 +135,7 @@
     modeBadge: document.getElementById('modeBadge'),
     zoomReadout: document.getElementById('zoomReadout'),
     inspectorCard: document.getElementById('inspectorCard'),
+    quickBar: document.getElementById('quickBar'),
     inspTitle: document.getElementById('inspTitle'),
     inspSub: document.getElementById('inspSub'),
     inspectorBody: document.getElementById('inspectorBody'),
@@ -699,6 +701,7 @@
       state.wires.push(w);
       state.selectedWireId = w.id;
       state.selectedCompId = null;
+      state.inspectorExpanded = false;
       SoundFX.snap();
       showToast('已添加自由导线：拖动两端蓝色插头吸到接线柱上即可！');
       recomputeAndRender();
@@ -719,6 +722,7 @@
     state.components.push(comp);
     state.selectedCompId = comp.id;
     state.selectedWireId = null;
+    state.inspectorExpanded = false;
     SoundFX.snap();
     recomputeAndRender();
   }
@@ -757,6 +761,7 @@
     touchPinch = null;
     suppressSingleUntil = 0;
     dom.svg.classList.remove('panning');
+    dom.canvasWrapper.classList.remove('is-dragging-comp');
   }
 
   function zoomAroundPoint(screenRelX, screenRelY, targetZoom) {
@@ -790,6 +795,7 @@
       dom.tempWireLayer.innerHTML = '';
     }
     dom.svg.classList.remove('panning');
+    dom.canvasWrapper.classList.remove('is-dragging-comp');
   }
 
   function isTouchOnCanvasArea(target) {
@@ -988,7 +994,7 @@
       dom.tempWireLayer.innerHTML = '';
     }
 
-    // (D) 点击或拖拽元件本体（不调用 renderScene 销毁当前被按住的元件节点！）
+    // (D) 点击或拖拽元件本体（不自动弹出大参数页挡住拖拽，手机端只显示底部轻巧胶囊）
     const compEl = e.target.closest('.circuit-comp');
     if (compEl) {
       e.stopPropagation();
@@ -997,8 +1003,10 @@
       if (!comp) return;
 
       const isSwitchClick = comp.type === 'switch' || Boolean(e.target.closest('[data-action="toggle-switch"]'));
+      const changedSelection = state.selectedCompId !== compId;
       state.selectedCompId = compId;
       state.selectedWireId = null;
+      if (changedSelection) state.inspectorExpanded = false;
       pointerOp = {
         type: 'comp',
         comp,
@@ -1024,6 +1032,7 @@
       e.stopPropagation();
       state.selectedWireId = wireEl.dataset.wireId;
       state.selectedCompId = null;
+      state.inspectorExpanded = false;
       SoundFX.click(false);
       renderSelectionOverlay();
       renderInspector();
@@ -1033,6 +1042,7 @@
     // (F) 拖拽空白画布平移（不重建元件 DOM！）
     state.selectedCompId = null;
     state.selectedWireId = null;
+    state.inspectorExpanded = false;
     pointerOp = {
       type: 'pan',
       startClientX: e.clientX,
@@ -1075,6 +1085,12 @@
       const thresh = pointerOp.tapThreshold || 6;
       if (!pointerOp.moved && Math.hypot(dxScreen, dyScreen) > thresh) {
         pointerOp.moved = true;
+        dom.canvasWrapper.classList.add('is-dragging-comp');
+        // 开始拖拽元件时自动收起参数面板，让出 100% 屏幕自由拖放！
+        if (state.inspectorExpanded) {
+          state.inspectorExpanded = false;
+          dom.inspectorCard.classList.add('hidden');
+        }
         if (!pointerOp.historySaved) {
           pushHistory();
           pointerOp.historySaved = true;
@@ -1135,6 +1151,7 @@
     const op = pointerOp;
     pointerOp = null;
     dom.svg.classList.remove('panning');
+    dom.canvasWrapper.classList.remove('is-dragging-comp');
     const snapR = e.pointerType === 'touch' ? 38 : 28;
 
     if (op.type === 'comp') {
@@ -1271,10 +1288,89 @@
   }
 
   // ------------------------------------------------------------
-  // 8. 右侧浮动属性检视器
+  // 8. 右侧浮动属性检视器 + 手机端零遮挡快捷胶囊条
   // ------------------------------------------------------------
+  function isCompactViewport() {
+    return window.innerWidth <= 760 || window.innerHeight <= 540;
+  }
+
+  function renderQuickBar() {
+    if (!dom.quickBar) return;
+    if (!isCompactViewport() || (!state.selectedCompId && !state.selectedWireId) || state.inspectorExpanded) {
+      dom.quickBar.classList.add('hidden');
+      return;
+    }
+
+    dom.quickBar.classList.remove('hidden');
+
+    if (state.selectedWireId) {
+      dom.quickBar.innerHTML = `
+        <span class="qb-name">导线</span>
+        <button class="qb-btn primary" id="qbOpenParam">⚙ 改色</button>
+        <button class="qb-btn danger" id="qbDelete">删除</button>
+      `;
+      document.getElementById('qbOpenParam').addEventListener('click', () => {
+        state.inspectorExpanded = true;
+        renderInspector();
+      });
+      document.getElementById('qbDelete').addEventListener('click', deleteSelected);
+      return;
+    }
+
+    const comp = state.components.find((c) => c.id === state.selectedCompId);
+    if (!comp) {
+      dom.quickBar.classList.add('hidden');
+      return;
+    }
+    const def = CL.COMPONENT_DEFS[comp.type];
+    const quickAction =
+      comp.type === 'switch'
+        ? `<button class="qb-btn primary" id="qbSwitch">${comp.props.closed ? '断开' : '闭合'}</button>`
+        : `<button class="qb-btn primary" id="qbOpenParam">⚙ 参数</button>`;
+
+    dom.quickBar.innerHTML = `
+      <span class="qb-name">${def.name}</span>
+      ${quickAction}
+      <button class="qb-btn" id="qbRotate" title="旋转 90°">↻</button>
+      <button class="qb-btn" id="qbFlip" title="翻转极性">⇄</button>
+      <button class="qb-btn danger" id="qbDelete">删</button>
+    `;
+
+    const qbSw = document.getElementById('qbSwitch');
+    if (qbSw) {
+      qbSw.addEventListener('click', () => {
+        pushHistory();
+        comp.props.closed = !comp.props.closed;
+        SoundFX.click(comp.props.closed);
+        recomputeAndRender();
+      });
+    }
+    const qbParam = document.getElementById('qbOpenParam');
+    if (qbParam) {
+      qbParam.addEventListener('click', () => {
+        state.inspectorExpanded = true;
+        renderInspector();
+      });
+    }
+    document.getElementById('qbRotate').addEventListener('click', () => {
+      pushHistory();
+      comp.rotation = ((comp.rotation || 0) + 90) % 360;
+      SoundFX.click(true);
+      renderScene();
+    });
+    document.getElementById('qbFlip').addEventListener('click', () => flipComponentPolarity(comp));
+    document.getElementById('qbDelete').addEventListener('click', deleteSelected);
+  }
+
   function renderInspector() {
+    renderQuickBar();
     if (!state.selectedCompId && !state.selectedWireId) {
+      dom.inspectorCard.classList.add('hidden');
+      return;
+    }
+
+    // 手机竖屏与横屏默认不自动弹大参数页，避免挡住拖拽；点底部“⚙ 参数”后再展开
+    if (isCompactViewport() && !state.inspectorExpanded) {
       dom.inspectorCard.classList.add('hidden');
       return;
     }
@@ -2037,8 +2133,11 @@
     document.getElementById('btnCloseInspector').addEventListener('click', () => {
       resetAllGestureState();
       if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
-      state.selectedCompId = null;
-      state.selectedWireId = null;
+      state.inspectorExpanded = false;
+      if (!isCompactViewport()) {
+        state.selectedCompId = null;
+        state.selectedWireId = null;
+      }
       renderSelectionOverlay();
       renderInspector();
     });

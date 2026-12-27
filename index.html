@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0B1220" />
   <title>初中电学虚拟实验室 · 交互式电路搭建与课本全实验</title>
-  <link rel="stylesheet" href="styles.css?v=5" />
+  <link rel="stylesheet" href="styles.css?v=6" />
 </head>
 <body>
   <div class="app-root">
@@ -157,7 +157,10 @@
             <button class="ctrl-btn danger" id="btnClearCanvas" title="清空当前画布">清空</button>
           </div>
 
-          <!-- 右侧浮动属性检视器（选中元件或导线时出现） -->
+          <!-- 手机端超精巧悬浮快捷操作胶囊（不挡画布，点“参数”才展开完整面板） -->
+          <div class="quick-bar hidden" id="quickBar"></div>
+
+          <!-- 右侧浮动属性检视器（桌面端侧栏 / 手机端点击“参数”展开） -->
           <aside class="inspector-card hidden" id="inspectorCard">
             <div class="inspector-head">
               <div>
@@ -290,9 +293,9 @@
   <!-- 轻提示 Toast -->
   <div class="toast-stack" id="toastStack"></div>
 
-  <script src="solver.js?v=5"></script>
-  <script src="renderer.js?v=5"></script>
-  <script src="templates.js?v=5"></script>
-  <script src="app.js?v=5"></script>
+  <script src="solver.js?v=6"></script>
+  <script src="renderer.js?v=6"></script>
+  <script src="templates.js?v=6"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>

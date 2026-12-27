@@ -691,6 +691,75 @@ html, body {
   text-align: center;
 }
 
+/* ==================== 手机端轻巧悬浮快捷操作条（绝不遮挡画布拖拽） ==================== */
+.quick-bar {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: 52px;
+  transform: translateX(-50%);
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 999px;
+  background: var(--surface);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-lg);
+  z-index: 23;
+  max-width: calc(100% - 16px);
+  white-space: nowrap;
+  transition: opacity 0.16s ease;
+}
+
+.quick-bar.hidden {
+  display: none !important;
+}
+
+.canvas-wrapper.is-dragging-comp .quick-bar,
+.canvas-wrapper.is-dragging-comp .inspector-card {
+  opacity: 0.15 !important;
+  pointer-events: none !important;
+}
+
+.qb-name {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ink);
+  padding: 0 5px 0 4px;
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.qb-btn {
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.qb-btn.primary {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.5);
+  color: var(--cyan);
+}
+
+.qb-btn.danger {
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: var(--red);
+}
+
 /* ==================== 右侧浮动属性检视器 ==================== */
 .inspector-card {
   position: absolute;
@@ -1543,6 +1612,11 @@ html, body {
   .tool-item-icon { width: 34px; height: 22px; }
   .tool-item-name { font-size: 10px; }
 
+  .quick-bar {
+    display: flex;
+    bottom: 48px;
+  }
+
   .inspector-card {
     top: auto;
     right: 8px;
@@ -1643,6 +1717,14 @@ html, body {
   }
   .ctrl-btn { height: 26px; padding: 0 7px; font-size: 11px; }
   .ctrl-btn span { display: none; }
+
+  .quick-bar {
+    display: flex;
+    bottom: 8px;
+    left: auto;
+    right: calc(8px + env(safe-area-inset-right, 0px));
+    transform: none;
+  }
 
   .inspector-card {
     top: 38px;
