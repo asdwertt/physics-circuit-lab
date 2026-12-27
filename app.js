@@ -277,6 +277,10 @@
       'transform',
       `translate(${state.panX.toFixed(1)}, ${state.panY.toFixed(1)}) scale(${state.zoom.toFixed(3)})`
     );
+    const minor = Math.max(8, 20 * state.zoom);
+    const major = minor * 5;
+    dom.canvasWrapper.style.backgroundSize = `${minor.toFixed(1)}px ${minor.toFixed(1)}px, ${major.toFixed(1)}px ${major.toFixed(1)}px, ${major.toFixed(1)}px ${major.toFixed(1)}px`;
+    dom.canvasWrapper.style.backgroundPosition = `${state.panX.toFixed(1)}px ${state.panY.toFixed(1)}px`;
     dom.zoomReadout.textContent = `${Math.round(state.zoom * 100)}%`;
   }
 
@@ -606,33 +610,118 @@
   }
 
   // ------------------------------------------------------------
-  // 7. 画布核心交互：拖拽元件、磁吸连线、点击开关、直拖滑片、单指平移 & 双指捏合缩放
+  // 7. 画布核心交互：拖拽元件、磁吸连线、点击开关、直拖滑片、
+  //    原生级双指捏合缩放 (Touch + iOS Gesture + Trackpad Pinch + 中心缩放)
   // ------------------------------------------------------------
   let pointerOp = null;
-  const activePointers = new Map();
-  let pinchStart = null;
+  let touchPinch = null; // 正在进行大拇指+食指双指缩放
+  let suppressSingleUntil = 0; // 双指松开后的短暂防误触窗口
+
+  function zoomAroundPoint(screenRelX, screenRelY, targetZoom) {
+    const newZoom = Math.min(3.0, Math.max(0.3, targetZoom));
+    const worldX = (screenRelX - state.panX) / state.zoom;
+    const worldY = (screenRelY - state.panY) / state.zoom;
+    state.zoom = newZoom;
+    state.panX = screenRelX - worldX * newZoom;
+    state.panY = screenRelY - worldY * newZoom;
+    updateViewportTransform();
+  }
+
+  function zoomAroundCenter(factor) {
+    const rect = dom.svg.getBoundingClientRect();
+    zoomAroundPoint(rect.width / 2, rect.height / 2, state.zoom * factor);
+  }
+
+  function cancelActiveSingleOp() {
+    if (pointerOp && pointerOp.type === 'comp' && pointerOp.moved && pointerOp.historySaved) {
+      // 如果刚误拖了几像素就落了第二根手指开始双指缩放，把元件轻轻还原回原位
+      pointerOp.comp.x = pointerOp.origX;
+      pointerOp.comp.y = pointerOp.origY;
+      renderScene();
+    }
+    pointerOp = null;
+    if (state.wiringStart) {
+      state.wiringStart = null;
+      state.tempWireEnd = null;
+      state.hoveredPort = null;
+      dom.svg.classList.remove('wiring');
+      renderScene();
+    }
+    dom.svg.classList.remove('panning');
+  }
+
+  // 原生 Touch 事件专门处理手机大拇指+食指双指张开放大 / 合并缩小（兼容 iOS Safari / 微信 / 安卓全浏览器）
+  function startTouchPinch(t0, t1) {
+    cancelActiveSingleOp();
+    const rect = dom.svg.getBoundingClientRect();
+    const midRelX = (t0.clientX + t1.clientX) / 2 - rect.left;
+    const midRelY = (t0.clientY + t1.clientY) / 2 - rect.top;
+    const dist = Math.max(12, Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY));
+    touchPinch = {
+      startDist: dist,
+      startZoom: state.zoom,
+      worldMidX: (midRelX - state.panX) / state.zoom,
+      worldMidY: (midRelY - state.panY) / state.zoom,
+    };
+  }
+
+  dom.canvasWrapper.addEventListener(
+    'touchstart',
+    (e) => {
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+        startTouchPinch(e.touches[0], e.touches[1]);
+      }
+    },
+    { passive: false }
+  );
+
+  dom.canvasWrapper.addEventListener(
+    'touchmove',
+    (e) => {
+      if (e.touches.length >= 2) {
+        e.preventDefault();
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        if (!touchPinch) {
+          startTouchPinch(t0, t1);
+          return;
+        }
+        const rect = dom.svg.getBoundingClientRect();
+        const curMidRelX = (t0.clientX + t1.clientX) / 2 - rect.left;
+        const curMidRelY = (t0.clientY + t1.clientY) / 2 - rect.top;
+        const curDist = Math.max(12, Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY));
+        const scale = curDist / touchPinch.startDist;
+        const newZoom = Math.min(3.0, Math.max(0.3, touchPinch.startZoom * scale));
+        state.zoom = newZoom;
+        // 锁定两指中心下的世界坐标不动：张开平滑放大，合并平滑缩小，同时支持双指顺滑平移
+        state.panX = curMidRelX - touchPinch.worldMidX * newZoom;
+        state.panY = curMidRelY - touchPinch.worldMidY * newZoom;
+        updateViewportTransform();
+      }
+    },
+    { passive: false }
+  );
+
+  function endTouchPinch(e) {
+    if (e.touches.length >= 2) {
+      startTouchPinch(e.touches[0], e.touches[1]);
+    } else if (touchPinch) {
+      touchPinch = null;
+      suppressSingleUntil = performance.now() + 220;
+    }
+  }
+  dom.canvasWrapper.addEventListener('touchend', endTouchPinch, { passive: true });
+  dom.canvasWrapper.addEventListener('touchcancel', endTouchPinch, { passive: true });
+
+  // 禁止 iOS Safari 原生手势接管画布导致整页乱缩
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
+    dom.canvasWrapper.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
+  });
 
   dom.svg.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 && e.button !== 1) return;
-    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-
-    // 双指触控：进入平滑双指捏合缩放 + 平移
-    if (activePointers.size === 2) {
-      pointerOp = null;
-      const pts = [...activePointers.values()];
-      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-      const midX = (pts[0].x + pts[1].x) / 2;
-      const midY = (pts[0].y + pts[1].y) / 2;
-      pinchStart = {
-        dist: Math.max(10, dist),
-        midX,
-        midY,
-        zoom: state.zoom,
-        panX: state.panX,
-        panY: state.panY,
-      };
-      return;
-    }
+    if (touchPinch || performance.now() < suppressSingleUntil) return;
 
     const world = clientToWorld(e.clientX, e.clientY);
     const snapR = e.pointerType === 'touch' ? 36 : 26;
@@ -780,24 +869,7 @@
   });
 
   dom.svg.addEventListener('pointermove', (e) => {
-    if (activePointers.has(e.pointerId)) {
-      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    }
-    if (pinchStart && activePointers.size === 2) {
-      const pts = [...activePointers.values()];
-      const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
-      const midX = (pts[0].x + pts[1].x) / 2;
-      const midY = (pts[0].y + pts[1].y) / 2;
-      const rect = dom.svg.getBoundingClientRect();
-      const relX = pinchStart.midX - rect.left;
-      const relY = pinchStart.midY - rect.top;
-      const newZoom = Math.min(2.2, Math.max(0.36, pinchStart.zoom * (dist / pinchStart.dist)));
-      state.zoom = newZoom;
-      state.panX = relX - ((relX - pinchStart.panX) / pinchStart.zoom) * newZoom + (midX - pinchStart.midX);
-      state.panY = relY - ((relY - pinchStart.panY) / pinchStart.zoom) * newZoom + (midY - pinchStart.midY);
-      updateViewportTransform();
-      return;
-    }
+    if (touchPinch || performance.now() < suppressSingleUntil) return;
 
     const world = clientToWorld(e.clientX, e.clientY);
     const snapR = e.pointerType === 'touch' ? 36 : 28;
@@ -876,8 +948,10 @@
   });
 
   function onPointerFinish(e) {
-    activePointers.delete(e.pointerId);
-    if (activePointers.size < 2) pinchStart = null;
+    if (touchPinch) {
+      pointerOp = null;
+      return;
+    }
     if (!pointerOp) return;
     const op = pointerOp;
     pointerOp = null;
@@ -928,7 +1002,7 @@
   dom.svg.addEventListener('pointerup', onPointerFinish);
   dom.svg.addEventListener('pointercancel', onPointerFinish);
 
-  // 滚轮缩放画布（以鼠标位置为中心）
+  // 滚轮与笔记本触控板双指捏合缩放（平滑连续比例，严格锁定光标为中心）
   dom.svg.addEventListener(
     'wheel',
     (e) => {
@@ -936,12 +1010,11 @@
       const rect = dom.svg.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
-      const factor = e.deltaY < 0 ? 1.1 : 0.91;
-      const newZoom = Math.min(2.2, Math.max(0.4, state.zoom * factor));
-      state.panX = mx - ((mx - state.panX) / state.zoom) * newZoom;
-      state.panY = my - ((my - state.panY) / state.zoom) * newZoom;
-      state.zoom = newZoom;
-      updateViewportTransform();
+      // 笔记本触控板双指捏合会带 ctrlKey，或平滑滚轮均使用连续指数缩放
+      const sensitivity = e.ctrlKey ? 0.01 : 0.0018;
+      const clampedDelta = Math.max(-180, Math.min(180, e.deltaY));
+      const factor = Math.exp(-clampedDelta * sensitivity);
+      zoomAroundPoint(mx, my, state.zoom * factor);
     },
     { passive: false }
   );
@@ -1755,16 +1828,10 @@
       });
     });
 
-    // 底部画布控制栏
+    // 底部画布控制栏（按钮缩放严格围绕画布正中心）
     document.getElementById('btnUndo').addEventListener('click', undo);
-    document.getElementById('btnZoomIn').addEventListener('click', () => {
-      state.zoom = Math.min(2.2, Number((state.zoom + 0.15).toFixed(2)));
-      updateViewportTransform();
-    });
-    document.getElementById('btnZoomOut').addEventListener('click', () => {
-      state.zoom = Math.max(0.45, Number((state.zoom - 0.15).toFixed(2)));
-      updateViewportTransform();
-    });
+    document.getElementById('btnZoomIn').addEventListener('click', () => zoomAroundCenter(1.2));
+    document.getElementById('btnZoomOut').addEventListener('click', () => zoomAroundCenter(1 / 1.2));
     document.getElementById('btnFitView').addEventListener('click', fitToView);
     dom.btnResetTemplate.addEventListener('click', () => {
       if (state.activeTemplateId) loadTemplate(state.activeTemplateId);
