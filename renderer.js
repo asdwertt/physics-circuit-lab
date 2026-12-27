@@ -872,13 +872,23 @@
             ? `<rect x="${-padX - 4}" y="${-padY - 4}" width="${(padX + 4) * 2}" height="${(padY + 4) * 2}" rx="16" fill="rgba(245,158,11,0.12)" stroke="#F59E0B" stroke-width="2.2" stroke-dasharray="5 3" pointer-events="none"/>`
             : ''
         }
-        ${
-          isSelected
-            ? `<rect x="${-padX}" y="${-padY}" width="${padX * 2}" height="${padY * 2}" rx="14" fill="rgba(56,189,248,0.08)" stroke="#38BDF8" stroke-width="1.8" stroke-dasharray="6 4" pointer-events="none"/>`
-            : ''
-        }
         ${body}
         ${ports}
+      </g>
+    `;
+  };
+
+  // 独立选中虚线框（放入单独 selectionLayer，点选元件无需重建元件 DOM！）
+  CL.renderSelectionBox = function (comp) {
+    if (!comp) return '';
+    const def = CL.COMPONENT_DEFS[comp.type];
+    if (!def) return '';
+    const padX = def.width / 2 + 12;
+    const padY = def.height / 2 + 12;
+    const rot = comp.rotation || 0;
+    return `
+      <g transform="translate(${comp.x.toFixed(1)},${comp.y.toFixed(1)}) rotate(${rot})" pointer-events="none">
+        <rect x="${-padX}" y="${-padY}" width="${padX * 2}" height="${padY * 2}" rx="14" fill="rgba(56,189,248,0.08)" stroke="#38BDF8" stroke-width="1.8" stroke-dasharray="6 4"/>
       </g>
     `;
   };
@@ -923,7 +933,7 @@
     const shorted = Boolean(wireRes && wireRes.shorted);
     const flowMode = options.flowMode || 'conventional'; // 'conventional' | 'electron' | 'off'
 
-    // 电流方向与速度
+    // 电流方向与速度（加上 wire-flow-path 类，60fps 动画只更新 stroke-dashoffset，绝不销毁 DOM！）
     let flowOverlay = '';
     if (flowMode !== 'off' && Math.abs(current) > 0.004) {
       const dir = flowMode === 'conventional' ? (current > 0 ? 1 : -1) : current > 0 ? -1 : 1;
@@ -931,7 +941,7 @@
       const phase = ((options.timeSec || 0) * speed * dir) % 28;
       const dotColor = shorted ? '#FEF08A' : flowMode === 'conventional' ? '#FDE047' : '#38BDF8';
       flowOverlay = `
-        <path d="${d}" fill="none" stroke="${dotColor}" stroke-width="${shorted ? 4.4 : 3.2}" stroke-linecap="round"
+        <path class="wire-flow-path" data-speed="${speed.toFixed(2)}" data-dir="${dir}" d="${d}" fill="none" stroke="${dotColor}" stroke-width="${shorted ? 4.4 : 3.2}" stroke-linecap="round"
           stroke-dasharray="4 24" stroke-dashoffset="${(-phase).toFixed(1)}" pointer-events="none" ${shorted ? 'filter="url(#glow-soft)"' : ''}/>
       `;
     }

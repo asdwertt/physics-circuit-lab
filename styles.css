@@ -74,6 +74,8 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
   user-select: none;
+  touch-action: none;
+  overscroll-behavior: none;
 }
 
 .app-root {
@@ -83,6 +85,7 @@ html, body {
   height: 100vh;
   height: 100dvh;
   overflow: hidden;
+  touch-action: none;
 }
 
 /* ==================== 顶部导航与工具栏 ==================== */
@@ -389,6 +392,7 @@ html, body {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   align-content: start;
+  touch-action: pan-y;
 }
 
 .toolbox-list::-webkit-scrollbar { width: 5px; }
@@ -708,6 +712,7 @@ html, body {
 
 .inspector-card.hidden {
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
   transform: translateX(14px);
 }
@@ -753,6 +758,7 @@ html, body {
   display: flex;
   flex-direction: column;
   gap: 12px;
+  touch-action: pan-y;
 }
 
 .telemetry-grid {
@@ -926,6 +932,7 @@ html, body {
 
 .lab-drawer.hidden {
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
   transform: translateX(-16px);
 }
@@ -968,6 +975,7 @@ html, body {
   padding: 12px 14px 14px;
   overflow-y: auto;
   flex: 1;
+  touch-action: pan-y;
 }
 
 .drawer-pane.active { display: block; }
@@ -1108,6 +1116,7 @@ html, body {
   background: var(--bg-app);
   overflow-y: auto;
   display: none;
+  touch-action: pan-y;
 }
 
 #panelTemplates.active { display: block; }
@@ -1492,6 +1501,7 @@ html, body {
     padding: 6px 8px;
     gap: 6px;
     -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
   }
 
   .tool-cat-label { display: none; }

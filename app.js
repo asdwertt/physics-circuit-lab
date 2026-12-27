@@ -122,6 +122,7 @@
     wiresLayer: document.getElementById('wiresLayer'),
     tempWireLayer: document.getElementById('tempWireLayer'),
     componentsLayer: document.getElementById('componentsLayer'),
+    selectionLayer: document.getElementById('selectionLayer'),
     canvasWrapper: document.getElementById('canvasWrapper'),
     toolboxList: document.getElementById('toolboxList'),
     wireSwatches: document.getElementById('wireSwatches'),
@@ -401,6 +402,18 @@
       compsHtml += CL.renderComponent(c, state.simRes, opts);
     }
     dom.componentsLayer.innerHTML = compsHtml;
+    renderSelectionOverlay();
+  }
+
+  // 独立选中框渲染：点击/选中元件时无需重建 #componentsLayer，避免触摸节点脱离 DOM 导致双指失灵
+  function renderSelectionOverlay() {
+    if (!dom.selectionLayer) return;
+    if (!state.selectedCompId) {
+      dom.selectionLayer.innerHTML = '';
+      return;
+    }
+    const comp = state.components.find((c) => c.id === state.selectedCompId);
+    dom.selectionLayer.innerHTML = CL.renderSelectionBox(comp);
   }
 
   function updateStatusUI() {
@@ -425,21 +438,16 @@
     state.timeSec += dt;
 
     if (state.activeTab === 'workbench' && state.simRes && state.simRes.anyFlow) {
-      // 仅更新导线层（电流粒子偏移）和电机扇叶旋转，轻量流畅
+      // 零 DOM 重建动画：直接更新现有电流粒子的 stroke-dashoffset，绝不销毁导线 DOM 节点！
       if (state.flowMode !== 'off') {
-        const opts = {
-          selectedWireId: state.selectedWireId,
-          flowMode: state.flowMode,
-          timeSec: state.timeSec,
-        };
-        let wiresHtml = '';
-        for (const w of state.wires) {
-          const p1 = getWireEndpointPos(w, 'from');
-          const p2 = getWireEndpointPos(w, 'to');
-          const wRes = state.simRes.wireResults[w.id];
-          wiresHtml += CL.renderWire(w, p1, p2, wRes, opts);
+        const flowPaths = dom.wiresLayer.querySelectorAll('.wire-flow-path');
+        for (let i = 0; i < flowPaths.length; i++) {
+          const el = flowPaths[i];
+          const speed = parseFloat(el.dataset.speed) || 40;
+          const dir = parseFloat(el.dataset.dir) || 1;
+          const phase = (state.timeSec * speed * dir) % 28;
+          el.setAttribute('stroke-dashoffset', (-phase).toFixed(1));
         }
-        dom.wiresLayer.innerHTML = wiresHtml;
       }
 
       // 更新直流电动机扇叶角度
@@ -611,11 +619,39 @@
 
   // ------------------------------------------------------------
   // 7. 画布核心交互：拖拽元件、磁吸连线、点击开关、直拖滑片、
-  //    原生级双指捏合缩放 (Touch + iOS Gesture + Trackpad Pinch + 中心缩放)
+  //    全局捕获阶段原生级双指捏合缩放 (绝不因点开关/关面板/退全屏而失效)
   // ------------------------------------------------------------
   let pointerOp = null;
-  let touchPinch = null; // 正在进行大拇指+食指双指缩放
+  let capturedPointerId = null;
+  let touchPinch = null; // { id0, id1, startDist, startZoom, worldMidX, worldMidY }
   let suppressSingleUntil = 0; // 双指松开后的短暂防误触窗口
+
+  function safeReleaseCapture() {
+    if (capturedPointerId !== null) {
+      try {
+        if (dom.svg.hasPointerCapture && dom.svg.hasPointerCapture(capturedPointerId)) {
+          dom.svg.releasePointerCapture(capturedPointerId);
+        }
+      } catch (_) {}
+      capturedPointerId = null;
+    }
+  }
+
+  function safeSetCapture(pointerId) {
+    safeReleaseCapture();
+    try {
+      dom.svg.setPointerCapture(pointerId);
+      capturedPointerId = pointerId;
+    } catch (_) {}
+  }
+
+  function resetAllGestureState() {
+    safeReleaseCapture();
+    pointerOp = null;
+    touchPinch = null;
+    suppressSingleUntil = 0;
+    dom.svg.classList.remove('panning');
+  }
 
   function zoomAroundPoint(screenRelX, screenRelY, targetZoom) {
     const newZoom = Math.min(3.0, Math.max(0.3, targetZoom));
@@ -633,8 +669,8 @@
   }
 
   function cancelActiveSingleOp() {
+    safeReleaseCapture();
     if (pointerOp && pointerOp.type === 'comp' && pointerOp.moved && pointerOp.historySaved) {
-      // 如果刚误拖了几像素就落了第二根手指开始双指缩放，把元件轻轻还原回原位
       pointerOp.comp.x = pointerOp.origX;
       pointerOp.comp.y = pointerOp.origY;
       renderScene();
@@ -645,12 +681,22 @@
       state.tempWireEnd = null;
       state.hoveredPort = null;
       dom.svg.classList.remove('wiring');
-      renderScene();
+      dom.tempWireLayer.innerHTML = '';
     }
     dom.svg.classList.remove('panning');
   }
 
-  // 原生 Touch 事件专门处理手机大拇指+食指双指张开放大 / 合并缩小（兼容 iOS Safari / 微信 / 安卓全浏览器）
+  function isTouchOnCanvasArea(target) {
+    if (!target || state.activeTab !== 'workbench') return false;
+    const el = target.nodeType === 1 ? target : target.parentElement;
+    if (!el || !el.closest) return false;
+    // 排除正在打开的内部可滚动面板，其余画布区全部允许双指捏合
+    if (el.closest('.inspector-card:not(.hidden)') || el.closest('.lab-drawer:not(.hidden)')) {
+      return false;
+    }
+    return Boolean(el.closest('.canvas-wrapper'));
+  }
+
   function startTouchPinch(t0, t1) {
     cancelActiveSingleOp();
     const rect = dom.svg.getBoundingClientRect();
@@ -658,6 +704,8 @@
     const midRelY = (t0.clientY + t1.clientY) / 2 - rect.top;
     const dist = Math.max(12, Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY));
     touchPinch = {
+      id0: t0.identifier,
+      id1: t1.identifier,
       startDist: dist,
       startZoom: state.zoom,
       worldMidX: (midRelX - state.panX) / state.zoom,
@@ -665,25 +713,40 @@
     };
   }
 
-  dom.canvasWrapper.addEventListener(
+  // 在 document 捕获阶段监听全局双指捏合：手指无论落在开关、元件、导线还是划到边缘都绝不丢事件！
+  document.addEventListener(
     'touchstart',
     (e) => {
+      if (state.activeTab !== 'workbench') return;
       if (e.touches.length >= 2) {
-        e.preventDefault();
-        startTouchPinch(e.touches[0], e.touches[1]);
+        const t0 = e.touches[0];
+        const t1 = e.touches[1];
+        if (touchPinch || isTouchOnCanvasArea(t0.target) || isTouchOnCanvasArea(t1.target)) {
+          e.preventDefault();
+          startTouchPinch(t0, t1);
+        }
       }
     },
-    { passive: false }
+    { passive: false, capture: true }
   );
 
-  dom.canvasWrapper.addEventListener(
+  document.addEventListener(
     'touchmove',
     (e) => {
+      if (state.activeTab !== 'workbench') return;
       if (e.touches.length >= 2) {
-        e.preventDefault();
         const t0 = e.touches[0];
         const t1 = e.touches[1];
         if (!touchPinch) {
+          if (isTouchOnCanvasArea(t0.target) || isTouchOnCanvasArea(t1.target)) {
+            e.preventDefault();
+            startTouchPinch(t0, t1);
+          }
+          return;
+        }
+        e.preventDefault();
+        // 如果触点 ID 发生变化（例如第三指介入/换指），平滑重设锚点防止跳变
+        if (touchPinch.id0 !== t0.identifier || touchPinch.id1 !== t1.identifier) {
           startTouchPinch(t0, t1);
           return;
         }
@@ -694,29 +757,36 @@
         const scale = curDist / touchPinch.startDist;
         const newZoom = Math.min(3.0, Math.max(0.3, touchPinch.startZoom * scale));
         state.zoom = newZoom;
-        // 锁定两指中心下的世界坐标不动：张开平滑放大，合并平滑缩小，同时支持双指顺滑平移
         state.panX = curMidRelX - touchPinch.worldMidX * newZoom;
         state.panY = curMidRelY - touchPinch.worldMidY * newZoom;
         updateViewportTransform();
+      } else if (touchPinch) {
+        touchPinch = null;
       }
     },
-    { passive: false }
+    { passive: false, capture: true }
   );
 
   function endTouchPinch(e) {
-    if (e.touches.length >= 2) {
+    if (e.touches.length >= 2 && touchPinch) {
       startTouchPinch(e.touches[0], e.touches[1]);
     } else if (touchPinch) {
       touchPinch = null;
-      suppressSingleUntil = performance.now() + 220;
+      suppressSingleUntil = performance.now() + 180;
     }
   }
-  dom.canvasWrapper.addEventListener('touchend', endTouchPinch, { passive: true });
-  dom.canvasWrapper.addEventListener('touchcancel', endTouchPinch, { passive: true });
+  document.addEventListener('touchend', endTouchPinch, { passive: true, capture: true });
+  document.addEventListener('touchcancel', endTouchPinch, { passive: true, capture: true });
 
   // 禁止 iOS Safari 原生手势接管画布导致整页乱缩
   ['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
-    dom.canvasWrapper.addEventListener(evt, (e) => e.preventDefault(), { passive: false });
+    document.addEventListener(
+      evt,
+      (e) => {
+        if (state.activeTab === 'workbench') e.preventDefault();
+      },
+      { passive: false, capture: true }
+    );
   });
 
   dom.svg.addEventListener('pointerdown', (e) => {
@@ -737,7 +807,8 @@
       state.selectedCompId = compId;
       state.selectedWireId = null;
       pointerOp = { type: 'rheostat', comp };
-      dom.svg.setPointerCapture(e.pointerId);
+      safeSetCapture(e.pointerId);
+      renderSelectionOverlay();
       renderInspector();
       return;
     }
@@ -754,7 +825,8 @@
       state.selectedWireId = wireId;
       state.selectedCompId = null;
       pointerOp = { type: 'wire-end', wire, end };
-      dom.svg.setPointerCapture(e.pointerId);
+      safeSetCapture(e.pointerId);
+      renderSelectionOverlay();
       return;
     }
 
@@ -771,7 +843,7 @@
           state.wiringStart = null;
           state.tempWireEnd = null;
           dom.svg.classList.remove('wiring');
-          renderScene();
+          dom.tempWireLayer.innerHTML = '';
           return;
         }
         createWireBetween(state.wiringStart, { compId, portId });
@@ -782,7 +854,7 @@
         return;
       }
 
-      // 开始新连线（支持拖拽松手完成，也支持单击后点击目标端口完成）
+      // 开始新连线（不重建元件 DOM，保持当前触点存活！）
       state.wiringStart = { compId, portId };
       state.tempWireEnd = world;
       state.selectedCompId = null;
@@ -794,9 +866,9 @@
         startY: e.clientY,
         dragged: false,
       };
-      dom.svg.setPointerCapture(e.pointerId);
+      safeSetCapture(e.pointerId);
       SoundFX.click(true);
-      renderScene();
+      renderSelectionOverlay();
       renderInspector();
       return;
     }
@@ -807,10 +879,10 @@
       state.tempWireEnd = null;
       state.hoveredPort = null;
       dom.svg.classList.remove('wiring');
-      renderScene();
+      dom.tempWireLayer.innerHTML = '';
     }
 
-    // (D) 点击或拖拽元件本体
+    // (D) 点击或拖拽元件本体（不调用 renderScene 销毁当前被按住的元件节点！）
     const compEl = e.target.closest('.circuit-comp');
     if (compEl) {
       e.stopPropagation();
@@ -834,8 +906,8 @@
         snapR,
         historySaved: false,
       };
-      dom.svg.setPointerCapture(e.pointerId);
-      renderScene();
+      safeSetCapture(e.pointerId);
+      renderSelectionOverlay();
       renderInspector();
       return;
     }
@@ -847,12 +919,12 @@
       state.selectedWireId = wireEl.dataset.wireId;
       state.selectedCompId = null;
       SoundFX.click(false);
-      renderScene();
+      renderSelectionOverlay();
       renderInspector();
       return;
     }
 
-    // (F) 拖拽空白画布平移
+    // (F) 拖拽空白画布平移（不重建元件 DOM！）
     state.selectedCompId = null;
     state.selectedWireId = null;
     pointerOp = {
@@ -863,8 +935,8 @@
       origPanY: state.panY,
     };
     dom.svg.classList.add('panning');
-    dom.svg.setPointerCapture(e.pointerId);
-    renderScene();
+    safeSetCapture(e.pointerId);
+    renderSelectionOverlay();
     renderInspector();
   });
 
@@ -948,6 +1020,7 @@
   });
 
   function onPointerFinish(e) {
+    safeReleaseCapture();
     if (touchPinch) {
       pointerOp = null;
       return;
@@ -1668,6 +1741,7 @@
   // 11. 底部双选栏 & 顶部按钮事件绑定
   // ------------------------------------------------------------
   function switchBottomTab(tab) {
+    resetAllGestureState();
     state.activeTab = tab;
     document.querySelectorAll('.dock-tab').forEach((b) => {
       b.classList.toggle('active', b.dataset.tab === tab);
@@ -1855,9 +1929,11 @@
     });
 
     document.getElementById('btnCloseInspector').addEventListener('click', () => {
+      resetAllGestureState();
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
       state.selectedCompId = null;
       state.selectedWireId = null;
-      renderScene();
+      renderSelectionOverlay();
       renderInspector();
     });
 
@@ -1892,6 +1968,11 @@
     });
 
     const onViewportChange = () => {
+      resetAllGestureState();
+      const btnFs = document.getElementById('btnFullscreen');
+      if (btnFs) {
+        btnFs.classList.toggle('active', Boolean(document.fullscreenElement || document.webkitFullscreenElement));
+      }
       if (state.activeTab === 'workbench' && state.components.length > 0) {
         setTimeout(fitToView, 100);
       }
@@ -1899,6 +1980,9 @@
     window.addEventListener('resize', onViewportChange);
     window.addEventListener('orientationchange', onViewportChange);
     document.addEventListener('fullscreenchange', onViewportChange);
+    document.addEventListener('webkitfullscreenchange', onViewportChange);
+    window.addEventListener('blur', resetAllGestureState);
+    document.addEventListener('visibilitychange', resetAllGestureState);
   }
 
   // ------------------------------------------------------------
