@@ -526,22 +526,72 @@
     }
     dom.toolboxList.innerHTML = html;
 
-    // 绑定统一 Pointer 拖放 + 轻点添加
+    // 绑定方向感知的 Pointer 拖放 + 轻点添加（手机端优先保证流畅滑动工具栏，绝不误触添加！）
     dom.toolboxList.querySelectorAll('.tool-item').forEach((el) => {
       el.addEventListener('pointerdown', (e) => {
         if (e.button !== 0) return;
         const type = el.dataset.toolType;
         const name = el.querySelector('.tool-item-name').textContent;
+        const isTouch = e.pointerType === 'touch';
+        const isHorizontalBar = getComputedStyle(dom.toolboxList).flexDirection === 'row';
         const startX = e.clientX;
         const startY = e.clientY;
+        const origScrollLeft = dom.toolboxList.scrollLeft;
+        const origScrollTop = dom.toolboxList.scrollTop;
         let dragging = false;
+        let scrolled = false;
+        let canceled = false;
+        let maxDist = 0;
+
+        const cleanup = () => {
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onCancel);
+          dom.dragGhost.classList.add('hidden');
+        };
+
+        const onCancel = () => {
+          // 浏览器原生滚动接管时会触发 pointercancel，立刻安静退出，绝不误添工具
+          canceled = true;
+          dragging = false;
+          cleanup();
+        };
 
         const onMove = (me) => {
-          if (!dragging && Math.hypot(me.clientX - startX, me.clientY - startY) > 7) {
-            dragging = true;
-            dom.dragGhost.innerHTML = `${CL.getToolboxIcon(type)}<span>${name}</span>`;
-            dom.dragGhost.classList.remove('hidden');
+          if (me.pointerId !== e.pointerId || canceled) return;
+          const dx = me.clientX - startX;
+          const dy = me.clientY - startY;
+          const dist = Math.hypot(dx, dy);
+          if (dist > maxDist) maxDist = dist;
+
+          // 检测工具栏是否已经发生滚动
+          if (
+            Math.abs(dom.toolboxList.scrollLeft - origScrollLeft) > 3 ||
+            Math.abs(dom.toolboxList.scrollTop - origScrollTop) > 3
+          ) {
+            scrolled = true;
           }
+
+          if (!dragging) {
+            if (scrolled) return;
+            if (isTouch) {
+              // 手机触屏：横排工具栏只有明确“向下拉向画布”才开始拖拽，左右滑全部留给滚动；
+              // 横屏竖排工具栏只有明确“向右拉向画布”才开始拖拽，上下滑全部留给滚动！
+              const pullOut = isHorizontalBar
+                ? dy > 16 && dy > Math.abs(dx) * 1.45
+                : dx > 16 && dx > Math.abs(dy) * 1.45;
+              if (pullOut) {
+                dragging = true;
+                dom.dragGhost.innerHTML = `${CL.getToolboxIcon(type)}<span>${name}</span>`;
+                dom.dragGhost.classList.remove('hidden');
+              }
+            } else if (dist > 7) {
+              dragging = true;
+              dom.dragGhost.innerHTML = `${CL.getToolboxIcon(type)}<span>${name}</span>`;
+              dom.dragGhost.classList.remove('hidden');
+            }
+          }
+
           if (dragging) {
             dom.dragGhost.style.left = `${me.clientX}px`;
             dom.dragGhost.style.top = `${me.clientY}px`;
@@ -549,9 +599,14 @@
         };
 
         const onUp = (ue) => {
-          window.removeEventListener('pointermove', onMove);
-          window.removeEventListener('pointerup', onUp);
-          dom.dragGhost.classList.add('hidden');
+          if (ue.pointerId !== e.pointerId) return;
+          cleanup();
+          if (canceled) return;
+
+          const didScroll =
+            scrolled ||
+            Math.abs(dom.toolboxList.scrollLeft - origScrollLeft) > 3 ||
+            Math.abs(dom.toolboxList.scrollTop - origScrollTop) > 3;
 
           const rect = dom.canvasWrapper.getBoundingClientRect();
           const insideCanvas =
@@ -563,8 +618,8 @@
           if (dragging && insideCanvas) {
             const pos = clientToWorld(ue.clientX, ue.clientY);
             addItemToCanvas(type, pos.x, pos.y);
-          } else if (!dragging) {
-            // 点击器材直接摆到当前画布中心偏随机位置
+          } else if (!dragging && !didScroll && maxDist < 9) {
+            // 明确原地轻点（没有滑动也没有滚动）才添加到画布中央
             const center = clientToWorld(
               rect.left + rect.width / 2 + (Math.random() - 0.5) * 60,
               rect.top + rect.height / 2 + (Math.random() - 0.5) * 50
@@ -575,6 +630,7 @@
 
         window.addEventListener('pointermove', onMove);
         window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onCancel);
       });
     });
   }
