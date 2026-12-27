@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#0B1220" />
+  <title>初中电学虚拟实验室 · 交互式电路搭建与课本全实验</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-root">
+    <!-- 全局共享 SVG 渐变与光影滤镜定义（不随视图隐藏，供主画布与模板预览共享） -->
+    <svg id="globalSvgDefs" style="position:absolute;width:0;height:0;overflow:hidden;pointer-events:none" aria-hidden="true"></svg>
+    <!-- 顶部精密工具栏 -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-logo" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="22" height="22">
+            <circle cx="16" cy="16" r="13" fill="none" stroke="url(#brand-grad)" stroke-width="2.2"/>
+            <path d="M 17.5 6.5 L 10.5 17 H 16 L 14.5 25.5 L 21.5 15 H 16 Z" fill="#FDE047"/>
+            <defs>
+              <linearGradient id="brand-grad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0%" stop-color="#38BDF8"/>
+                <stop offset="100%" stop-color="#A78BFA"/>
+              </linearGradient>
+            </defs>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">初中电学虚拟实验室</div>
+          <div class="brand-sub" id="modeBadge">自由搭建模式</div>
+        </div>
+      </div>
+
+      <!-- 中央实时电路物理状态胶囊 -->
+      <div class="status-pill status-idle" id="statusPill" role="status" aria-live="polite">
+        <span class="status-dot"></span>
+        <span class="status-text" id="statusText">从器材栏拖入元件，点击接线柱连线搭建电路</span>
+      </div>
+
+      <!-- 右侧视图与实验室控制 -->
+      <div class="topbar-actions">
+        <div class="segmented-mini" id="viewModeSwitch" title="切换实物器材图与国标教材电路图">
+          <button class="seg-btn active" data-view="realistic">实物图</button>
+          <button class="seg-btn" data-view="schematic">电路图</button>
+        </div>
+
+        <button class="icon-btn" id="btnFlowMode" title="切换电流/电子流向动画">
+          <span class="btn-dot flow-conv" id="flowDot"></span>
+          <span class="btn-label" id="flowLabel">电流方向</span>
+        </button>
+
+        <button class="icon-btn" id="btnDataDrawer" title="打开实验指导与数据图像面板">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M3 16h14M5 13l3.5-4 3 2.5L16 5"/>
+          </svg>
+          <span class="btn-label">实验记录</span>
+        </button>
+
+        <button class="icon-btn icon-only" id="btnFullscreen" title="切换全屏 / 横屏沉浸实验室" aria-label="全屏横屏">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+            <path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/>
+          </svg>
+        </button>
+
+        <button class="icon-btn icon-only" id="btnTheme" title="切换暗夜实验台 / 明亮教室主题" aria-label="切换主题">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" id="themeIcon">
+            <circle cx="10" cy="10" r="4"/>
+            <path d="M10 2v2M10 16v2M2 10h2M16 10h2M4.3 4.3l1.4 1.4M14.3 14.3l1.4 1.4M15.7 4.3l-1.4 1.4M5.7 14.3l-1.4 1.4"/>
+          </svg>
+        </button>
+
+        <button class="icon-btn icon-only active" id="btnSound" title="开启或关闭实验音效" aria-label="切换音效">
+          <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M3 8v4h3.5L11 16V4L6.5 8H3z"/>
+            <path d="M14 7.5a3.5 3.5 0 0 1 0 5M16.2 5.3a6.5 6.5 0 0 1 0 9.4" id="soundWaves"/>
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- 主内容区域 -->
+    <main class="main-stage">
+      <!-- ==================== 页面 1：自己操作（交互实验台） ==================== -->
+      <section class="view-panel active" id="panelWorkbench">
+        <!-- 左侧（移动端顶部）电学器材栏 -->
+        <aside class="toolbox" id="toolbox">
+          <div class="toolbox-header">
+            <span class="toolbox-title">电学器材库</span>
+            <span class="toolbox-tip">拖入或点击</span>
+          </div>
+
+          <!-- 导线快捷色板 -->
+          <div class="wire-color-bar">
+            <span class="wire-color-label">导线色</span>
+            <div class="wire-swatches" id="wireSwatches">
+              <button class="swatch active" data-color="#EF4444" style="--c:#EF4444" title="红色正极线"></button>
+              <button class="swatch" data-color="#3B82F6" style="--c:#3B82F6" title="蓝色导线"></button>
+              <button class="swatch" data-color="#F59E0B" style="--c:#F59E0B" title="黄色导线"></button>
+              <button class="swatch" data-color="#22C55E" style="--c:#22C55E" title="绿色导线"></button>
+              <button class="swatch" data-color="#64748B" style="--c:#64748B" title="黑色负极线"></button>
+            </div>
+          </div>
+
+          <!-- 器材列表容器（由 app.js 填充） -->
+          <div class="toolbox-list" id="toolboxList"></div>
+        </aside>
+
+        <!-- 中央 SVG 精密电路实验画布 -->
+        <div class="canvas-wrapper" id="canvasWrapper">
+          <svg id="circuitSvg" class="circuit-svg" xmlns="http://www.w3.org/2000/svg">
+            <g id="viewportGroup">
+              <g id="wiresLayer"></g>
+              <g id="tempWireLayer"></g>
+              <g id="componentsLayer"></g>
+            </g>
+          </svg>
+
+          <!-- 空画布引导水印 -->
+          <div class="empty-guide" id="emptyGuide">
+            <div class="empty-guide-card">
+              <div class="empty-guide-icon">⚡</div>
+              <h3>开始你的电学探索</h3>
+              <p>从左侧<strong>拖动</strong>干电池、电阻、灯泡、导线到实验台，再<strong>拖动或点选接线柱</strong>把它们拼在一起！</p>
+              <div class="empty-guide-actions">
+                <button class="btn-primary-sm" id="btnQuickStarter">一键摆入基础电路</button>
+                <button class="btn-ghost-sm" id="btnJumpTemplates">去课本模板看看 →</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 顶部轻量交互提示条 & 移动端悬浮状态诊断条 -->
+          <div class="mobile-status-pill status-idle" id="mobileStatusPill" role="status" aria-live="polite">
+            <span class="status-dot"></span>
+            <span class="status-text" id="mobileStatusText">从器材栏拖入元件，拖动接线柱连线</span>
+          </div>
+          <div class="canvas-hint-bar" id="canvasHintBar">
+            <span id="canvasHintText">提示：拖动或依次点击两个接线柱即可连线 · 点击开关可闭合/断开 · 可直接拖动变阻器滑片</span>
+          </div>
+
+          <!-- 左下角画布操控浮条 -->
+          <div class="canvas-controls">
+            <button class="ctrl-btn" id="btnUndo" title="撤销上一步 (Ctrl+Z)">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8">
+                <path d="M5 8H13a4 4 0 1 1 0 8H9M5 8l3-3M5 8l3 3"/>
+              </svg>
+              <span>撤销</span>
+            </button>
+            <div class="ctrl-divider"></div>
+            <button class="ctrl-btn icon-sq" id="btnZoomOut" title="缩小">−</button>
+            <span class="zoom-readout" id="zoomReadout">100%</span>
+            <button class="ctrl-btn icon-sq" id="btnZoomIn" title="放大">+</button>
+            <button class="ctrl-btn" id="btnFitView" title="自动居中适配屏幕">居中</button>
+            <div class="ctrl-divider"></div>
+            <button class="ctrl-btn" id="btnResetTemplate" title="恢复当前课本实验初始状态" style="display:none;">重置实验</button>
+            <button class="ctrl-btn danger" id="btnClearCanvas" title="清空当前画布">清空</button>
+          </div>
+
+          <!-- 右侧浮动属性检视器（选中元件或导线时出现） -->
+          <aside class="inspector-card hidden" id="inspectorCard">
+            <div class="inspector-head">
+              <div>
+                <div class="inspector-title" id="inspTitle">元件属性</div>
+                <div class="inspector-sub" id="inspSub">实时电学参数</div>
+              </div>
+              <button class="close-x" id="btnCloseInspector" aria-label="关闭属性面板">×</button>
+            </div>
+            <div class="inspector-body" id="inspectorBody"></div>
+          </aside>
+
+          <!-- 实验指导与 I-U 实时绘图记录抽屉 -->
+          <aside class="lab-drawer hidden" id="labDrawer">
+            <div class="drawer-head">
+              <div class="drawer-tabs">
+                <button class="dtab active" data-dtab="guide" id="dtabGuide">实验指导</button>
+                <button class="dtab" data-dtab="data" id="dtabData">数据与图像</button>
+              </div>
+              <button class="close-x" id="btnCloseDrawer" aria-label="关闭实验记录面板">×</button>
+            </div>
+
+            <!-- 子页1：当前实验步骤与结论 -->
+            <div class="drawer-pane active" id="paneGuide">
+              <div id="guideContent"></div>
+            </div>
+
+            <!-- 子页2：实时数据采集表与 SVG I-U 坐标图 -->
+            <div class="drawer-pane" id="paneData">
+              <div class="live-meters-strip" id="liveMetersStrip">
+                <div class="lm-box">
+                  <span class="lm-k">电压表 U</span>
+                  <span class="lm-v purple" id="liveReadU">-- V</span>
+                </div>
+                <div class="lm-box">
+                  <span class="lm-k">电流表 I</span>
+                  <span class="lm-v cyan" id="liveReadI">-- A</span>
+                </div>
+                <div class="lm-box">
+                  <span class="lm-k">功率 P=UI</span>
+                  <span class="lm-v amber" id="liveReadP">-- W</span>
+                </div>
+              </div>
+              <div class="data-btn-row">
+                <button class="btn-primary-sm full" id="btnRecordPoint">＋ 记录当前 (U, I) 数据</button>
+                <button class="btn-ghost-sm" id="btnClearRecords">清空</button>
+              </div>
+              <div class="chart-card">
+                <div class="chart-title">实时 I - U 关系坐标图</div>
+                <svg id="iuChartSvg" viewBox="0 0 280 165" class="iu-chart"></svg>
+              </div>
+              <div class="data-table-wrap">
+                <table class="data-table">
+                  <thead>
+                    <tr>
+                      <th>#</th>
+                      <th>U (V)</th>
+                      <th>I (A)</th>
+                      <th>R (Ω)</th>
+                      <th>P (W)</th>
+                    </tr>
+                  </thead>
+                  <tbody id="dataTableBody">
+                    <tr class="empty-row"><td colspan="5">调节滑片或电源后，点击上方按钮采集数据</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <!-- ==================== 页面 2：课本实验模板库 ==================== -->
+      <section class="view-panel" id="panelTemplates">
+        <div class="templates-container">
+          <div class="templates-hero">
+            <div class="hero-copy">
+              <span class="hero-pill">人教版初中物理 · 九年级全一册 (第15–20章)</span>
+              <h1>课本核心电学实验模板 (20套全齐)</h1>
+              <p>完整覆盖初中电学全部课本必做与中考高频实验。点击任意卡片立即进入真实物理实验台，手机竖屏/横屏均可流畅操作。</p>
+            </div>
+            <div class="chapter-filters" id="chapterFilters">
+              <button class="filter-chip active" data-filter="all">全部实验 (20)</button>
+              <button class="filter-chip" data-filter="第十五章">第15章 电流电路</button>
+              <button class="filter-chip" data-filter="第十六章">第16章 电压电阻</button>
+              <button class="filter-chip" data-filter="第十七章">第17章 欧姆定律</button>
+              <button class="filter-chip" data-filter="第十八章">第18章 电功率焦耳</button>
+              <button class="filter-chip" data-filter="第十九章,第二十章">第19/20章 安全与电机</button>
+            </div>
+          </div>
+
+          <div class="templates-grid" id="templatesGrid"></div>
+        </div>
+      </section>
+    </main>
+
+    <!-- 底部双模式切换栏（严格对应：自己操作 / 模板） -->
+    <nav class="bottom-dock" aria-label="模式切换">
+      <div class="bottom-dock-inner">
+        <button class="dock-tab active" data-tab="workbench" id="tabWorkbench">
+          <span class="dock-icon">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>
+            </svg>
+          </span>
+          <span class="dock-text">
+            <span class="dock-label">自己操作</span>
+            <span class="dock-sub">自由拖放搭建电路</span>
+          </span>
+        </button>
+
+        <button class="dock-tab" data-tab="templates" id="tabTemplates">
+          <span class="dock-icon">
+            <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+              <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+              <path d="M9 7h6M9 11h6"/>
+            </svg>
+          </span>
+          <span class="dock-text">
+            <span class="dock-label">课本模板 <em class="dock-count">20</em></span>
+            <span class="dock-sub">初中必做电路全实验</span>
+          </span>
+        </button>
+      </div>
+    </nav>
+  </div>
+
+  <!-- 拖放器材时的全局跟随幽灵预览 -->
+  <div class="drag-ghost hidden" id="dragGhost"></div>
+  <!-- 轻提示 Toast -->
+  <div class="toast-stack" id="toastStack"></div>
+
+  <script src="solver.js"></script>
+  <script src="renderer.js"></script>
+  <script src="templates.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
