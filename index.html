@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#0B1220" />
   <title>初中电学虚拟实验室 · 交互式电路搭建与课本全实验</title>
-  <link rel="stylesheet" href="styles.css?v=6" />
+  <link rel="stylesheet" href="styles.css?v=7" />
 </head>
 <body>
   <div class="app-root">
@@ -117,18 +117,7 @@
             </g>
           </svg>
 
-          <!-- 空画布引导水印 -->
-          <div class="empty-guide" id="emptyGuide">
-            <div class="empty-guide-card">
-              <div class="empty-guide-icon">⚡</div>
-              <h3>开始你的电学探索</h3>
-              <p>从左侧<strong>拖动</strong>干电池、电阻、灯泡、导线到实验台，再<strong>拖动或点选接线柱</strong>把它们拼在一起！</p>
-              <div class="empty-guide-actions">
-                <button class="btn-primary-sm" id="btnQuickStarter">一键摆入基础电路</button>
-                <button class="btn-ghost-sm" id="btnJumpTemplates">去课本模板看看 →</button>
-              </div>
-            </div>
-          </div>
+          <!-- 空画布引导已移除：点清空后直接保持纯洁无遮挡的空白实验台 -->
 
           <!-- 顶部轻量交互提示条 & 移动端悬浮状态诊断条 -->
           <div class="mobile-status-pill status-idle" id="mobileStatusPill" role="status" aria-live="polite">
@@ -293,9 +282,9 @@
   <!-- 轻提示 Toast -->
   <div class="toast-stack" id="toastStack"></div>
 
-  <script src="solver.js?v=6"></script>
-  <script src="renderer.js?v=6"></script>
-  <script src="templates.js?v=6"></script>
-  <script src="app.js?v=6"></script>
+  <script src="solver.js?v=7"></script>
+  <script src="renderer.js?v=7"></script>
+  <script src="templates.js?v=7"></script>
+  <script src="app.js?v=7"></script>
 </body>
 </html>

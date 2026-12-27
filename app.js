@@ -328,7 +328,7 @@
       renderInspector();
     }
     updateLiveMeters();
-    dom.emptyGuide.classList.toggle('hidden', state.components.length > 0 || state.wires.length > 0);
+    if (dom.emptyGuide) dom.emptyGuide.classList.add('hidden');
   }
 
   function updateInspectorLiveValues() {
@@ -1974,9 +1974,11 @@
       switchBottomTab('templates');
     });
 
-    // 空画布快捷按钮
-    document.getElementById('btnQuickStarter').addEventListener('click', () => loadTemplate('basic-circuit'));
-    document.getElementById('btnJumpTemplates').addEventListener('click', () => switchBottomTab('templates'));
+    // 空画布快捷按钮（如存在）
+    const btnQS = document.getElementById('btnQuickStarter');
+    if (btnQS) btnQS.addEventListener('click', () => loadTemplate('basic-circuit'));
+    const btnJT = document.getElementById('btnJumpTemplates');
+    if (btnJT) btnJT.addEventListener('click', () => switchBottomTab('templates'));
 
     // 实物图 / 电路图切换
     document.querySelectorAll('#viewModeSwitch .seg-btn').forEach((btn) => {
@@ -2115,19 +2117,24 @@
     document.getElementById('btnClearCanvas').addEventListener('click', () => {
       if (state.components.length === 0 && state.wires.length === 0) return;
       pushHistory();
+      resetAllGestureState();
       state.components = [];
       state.wires = [];
       state.activeTemplateId = null;
       state.selectedCompId = null;
       state.selectedWireId = null;
+      state.inspectorExpanded = false;
       state.wiringStart = null;
       state.records = [];
       dom.modeBadge.textContent = '自由搭建模式';
       dom.btnResetTemplate.style.display = 'none';
+      dom.labDrawer.classList.add('hidden');
+      dom.btnDataDrawer.classList.remove('active');
       SoundFX.click(false);
       recomputeAndRender();
       renderGuidePane();
       renderDataRecordsAndChart();
+      showToast('已清空实验台');
     });
 
     document.getElementById('btnCloseInspector').addEventListener('click', () => {
